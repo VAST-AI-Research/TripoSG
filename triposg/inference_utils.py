@@ -9,18 +9,21 @@ import torch.nn.functional as F
 
 from triposg.utils.typing import *
 
+def _grid_axes(bbox_min, bbox_max, size):
+    # Both bounds are sampled, so size points span size - 1 intervals.
+    return tuple(
+        torch.linspace(lo, hi, size, dtype=torch.float16, device=bbox_min.device)
+        for lo, hi in zip(bbox_min, bbox_max)
+    )
+
+
 def generate_dense_grid_points_gpu(bbox_min: torch.Tensor,
                                    bbox_max: torch.Tensor,
                                    octree_depth: int,
                                    indexing: str = "ij"):
     length = bbox_max - bbox_min
     num_cells = 2 ** octree_depth
-    device = bbox_min.device
-    
-    x = torch.linspace(bbox_min[0], bbox_max[0], int(num_cells), dtype=torch.float16, device=device)
-    y = torch.linspace(bbox_min[1], bbox_max[1], int(num_cells), dtype=torch.float16, device=device)
-    z = torch.linspace(bbox_min[2], bbox_max[2], int(num_cells), dtype=torch.float16, device=device)
-    
+    x, y, z = _grid_axes(bbox_min, bbox_max, num_cells)
     xs, ys, zs = torch.meshgrid(x, y, z, indexing=indexing)
     xyz = torch.stack((xs, ys, zs), dim=-1)
     xyz = xyz.view(-1, 3)
@@ -98,7 +101,7 @@ def find_candidates_band(occupancy_grid: torch.Tensor, band_threshold: float, n_
     return core_mesh_coords 
 
 def expand_edge_region_fast(edge_coords, grid_size):
-    expanded_tensor = torch.zeros(grid_size, grid_size, grid_size, device='cuda', dtype=torch.float16, requires_grad=False)
+    expanded_tensor = torch.zeros(grid_size, grid_size, grid_size, device=edge_coords.device, dtype=torch.float16, requires_grad=False)
     expanded_tensor[edge_coords[:, 0], edge_coords[:, 1], edge_coords[:, 2]] = 1
     if grid_size < 512:
         kernel_size = 5
@@ -164,34 +167,25 @@ def hierarchical_extract_geometry(geometric_func: Callable,
         curr_octree_depth = dense_octree_depth + i + 1
         # upsample
         grid_size = 2**curr_octree_depth
-        normalize_offset = grid_size / 2
         high_res_occupancy = parallel_zoom(grid_logits, 2)
 
         band_threshold = 1.0
         edge_coords = find_candidates_band(grid_logits, band_threshold)
-        expanded_coords = expand_edge_region_fast(edge_coords, grid_size=int(grid_size/2)).to(torch.float16)
-        print(f'step {i+2} query num: {len(expanded_coords)}')
-        expanded_coords_norm = (expanded_coords - normalize_offset) * (abs(bounds[0]) / normalize_offset)
-
-        all_logits = None
-
-        all_logits = geometric_func(expanded_coords_norm.unsqueeze(0)).to(torch.float16)
-        all_logits = torch.cat([expanded_coords_norm, all_logits[0]], dim=1)
-        # print("all logits shape = ", all_logits.shape)
-
-        indices = all_logits[..., :3]
-        indices = indices * (normalize_offset / abs(bounds[0]))  + normalize_offset
-        indices = indices.type(torch.IntTensor)
-        values = all_logits[:, 3]
-        # breakpoint()
-        high_res_occupancy[indices[:, 0], indices[:, 1], indices[:, 2]] = values
+        indices = expand_edge_region_fast(edge_coords, grid_size=grid_size // 2).int()
+        print(f'step {i+2} query num: {len(indices)}')
+        # Keep the original integer indices for scatter. Inverting half-precision
+        # world coordinates can truncate to a neighboring voxel.
+        axes = _grid_axes(bbox_min, bbox_max, grid_size)
+        coords = torch.stack([axis[idx] for axis, idx in zip(axes, indices.unbind(1))], dim=1)
+        values = geometric_func(coords.unsqueeze(0)).to(torch.float16)
+        high_res_occupancy[indices.unbind(1)] = values.reshape(-1)
         grid_logits = high_res_occupancy
         torch.cuda.empty_cache()
     mesh_v_f = []
     try:
         print("final grids shape = ", grid_logits.shape)
         vertices, faces, normals, _ = measure.marching_cubes(grid_logits.float().cpu().numpy(), 0, method="lewiner")
-        vertices = vertices / (2**hierarchical_octree_depth) * bbox_size.cpu().numpy() + bbox_min.cpu().numpy()
+        vertices = vertices / (grid_logits.shape[0] - 1) * bbox_size.cpu().numpy() + bbox_min.cpu().numpy()
         mesh_v_f = (vertices.astype(np.float32), np.ascontiguousarray(faces))
     except Exception as e:
         print(e)
