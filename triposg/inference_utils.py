@@ -98,7 +98,7 @@ def find_candidates_band(occupancy_grid: torch.Tensor, band_threshold: float, n_
     return core_mesh_coords 
 
 def expand_edge_region_fast(edge_coords, grid_size):
-    expanded_tensor = torch.zeros(grid_size, grid_size, grid_size, device='cuda', dtype=torch.float16, requires_grad=False)
+    expanded_tensor = torch.zeros(grid_size, grid_size, grid_size, device=edge_coords.device, dtype=torch.float16, requires_grad=False)
     expanded_tensor[edge_coords[:, 0], edge_coords[:, 1], edge_coords[:, 2]] = 1
     if grid_size < 512:
         kernel_size = 5
@@ -123,6 +123,25 @@ def zoom_block(block, scale_factor, order=3):
 def parallel_zoom(occupancy_grid, scale_factor):
     result = torch.nn.functional.interpolate(occupancy_grid.unsqueeze(0).unsqueeze(0), scale_factor=scale_factor)
     return result.squeeze(0).squeeze(0)
+
+
+def extract_vae_geometry(vae, latents, device, **kwargs):
+    """Decode one non-Flash mesh. The extractor queries a single point batch."""
+    if latents.shape[0] != 1:
+        raise ValueError("Non-Flash mesh extraction requires a batch size of 1")
+    output = hierarchical_extract_geometry(
+        lambda points: vae.decode(latents, sampled_points=points).sample, device, **kwargs
+    )
+    vertices, faces = output[0]
+    if vertices is None or faces is None or len(faces) == 0:
+        raise RuntimeError("Non-Flash mesh extraction returned no surface")
+    return output
+
+
+def _check_finite_logits(logits):
+    # Reduce before checking to avoid a full-volume mask on large grids.
+    if not torch.isfinite(torch.stack(torch.aminmax(logits))).all():
+        raise ValueError("Non-finite mesh logits after conversion to float16")
 
 
 @torch.no_grad()
@@ -159,7 +178,7 @@ def hierarchical_extract_geometry(geometric_func: Callable,
     
     print(f'step 1 query num: {xyz_samples.shape[0]}')
     grid_logits = geometric_func(xyz_samples.unsqueeze(0)).to(torch.float16).view(grid_size[0], grid_size[1], grid_size[2])
-    # print(f'step 1 grid_logits shape: {grid_logits.shape}')
+    _check_finite_logits(grid_logits)
     for i in range(hierarchical_octree_depth - dense_octree_depth):
         curr_octree_depth = dense_octree_depth + i + 1
         # upsample
@@ -171,20 +190,19 @@ def hierarchical_extract_geometry(geometric_func: Callable,
         edge_coords = find_candidates_band(grid_logits, band_threshold)
         expanded_coords = expand_edge_region_fast(edge_coords, grid_size=int(grid_size/2)).to(torch.float16)
         print(f'step {i+2} query num: {len(expanded_coords)}')
-        expanded_coords_norm = (expanded_coords - normalize_offset) * (abs(bounds[0]) / normalize_offset)
+        # No candidates: keep the upsampled grid. The VAE cannot decode zero points.
+        if expanded_coords.numel():
+            expanded_coords_norm = (expanded_coords - normalize_offset) * (abs(bounds[0]) / normalize_offset)
 
-        all_logits = None
+            all_logits = geometric_func(expanded_coords_norm.unsqueeze(0)).to(torch.float16)
+            _check_finite_logits(all_logits)
+            all_logits = torch.cat([expanded_coords_norm, all_logits[0]], dim=1)
 
-        all_logits = geometric_func(expanded_coords_norm.unsqueeze(0)).to(torch.float16)
-        all_logits = torch.cat([expanded_coords_norm, all_logits[0]], dim=1)
-        # print("all logits shape = ", all_logits.shape)
-
-        indices = all_logits[..., :3]
-        indices = indices * (normalize_offset / abs(bounds[0]))  + normalize_offset
-        indices = indices.type(torch.IntTensor)
-        values = all_logits[:, 3]
-        # breakpoint()
-        high_res_occupancy[indices[:, 0], indices[:, 1], indices[:, 2]] = values
+            indices = all_logits[..., :3]
+            indices = indices * (normalize_offset / abs(bounds[0]))  + normalize_offset
+            indices = indices.type(torch.IntTensor)
+            values = all_logits[:, 3]
+            high_res_occupancy[indices[:, 0], indices[:, 1], indices[:, 2]] = values
         grid_logits = high_res_occupancy
         torch.cuda.empty_cache()
     mesh_v_f = []
@@ -197,6 +215,9 @@ def hierarchical_extract_geometry(geometric_func: Callable,
         print(e)
         torch.cuda.empty_cache()
         mesh_v_f = (None, None)
+    else:
+        if not np.isfinite(mesh_v_f[0]).all():
+            raise ValueError("Non-finite mesh vertices")
 
     return [mesh_v_f]
 

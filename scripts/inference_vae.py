@@ -3,7 +3,7 @@ import numpy as np
 import torch
 import trimesh
 
-from triposg.inference_utils import hierarchical_extract_geometry
+from triposg.inference_utils import extract_vae_geometry
 from triposg.models.autoencoders import TripoSGVAEModel
 from huggingface_hub import snapshot_download
 
@@ -47,9 +47,8 @@ if __name__ == "__main__":
     
     # vae infer 
     with torch.no_grad():
-        geometric_func = lambda x: vae.decode(sample, sampled_points=x).sample
-        output = hierarchical_extract_geometry(
-            geometric_func,
+        output = extract_vae_geometry(
+            vae, sample,
             device,
             bounds=(-1.005, -1.005, -1.005, 1.005, 1.005, 1.005),
             dense_octree_depth=8,

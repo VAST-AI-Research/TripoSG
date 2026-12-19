@@ -16,7 +16,7 @@ from transformers import (
     BitImageProcessor,
     Dinov2Model,
 )
-from ..inference_utils import hierarchical_extract_geometry, flash_extract_geometry
+from ..inference_utils import extract_vae_geometry, flash_extract_geometry
 
 from ..models.autoencoders import TripoSGVAEModel
 from ..models.transformers import TripoSGDiTModel
@@ -296,9 +296,8 @@ class TripoSGPipeline(DiffusionPipeline, TransformerDiffusionMixin):
 
         # 7. decoder mesh
         if not use_flash_decoder:
-            geometric_func = lambda x: self.vae.decode(latents, sampled_points=x).sample
-            output = hierarchical_extract_geometry(
-                geometric_func,
+            output = extract_vae_geometry(
+                self.vae, latents,
                 device,
                 bounds=bounds,
                 dense_octree_depth=dense_octree_depth,
