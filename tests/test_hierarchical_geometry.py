@@ -51,3 +51,9 @@ class HierarchicalGeometryTest(unittest.TestCase):
         self.assertGreater(query_sizes[-1], 0)
         self.assertLess(query_sizes[-1], 32**3)
         np.testing.assert_allclose(vertices[:, 1], 0.375, atol=1e-3)
+
+    def test_refined_plane_stays_flat_in_narrow_box(self):
+        # A rounded fp16 inverse can skip an x slice even with distinct samples.
+        bounds = (0.5, -1.0, -1.0, 0.51, 1.0, 1.0)
+        vertices = self.extract(lambda p: p[..., 1:2] - 0.125, bounds, 3, 4)
+        np.testing.assert_allclose(vertices[:, 1], 0.125, atol=1e-3)
