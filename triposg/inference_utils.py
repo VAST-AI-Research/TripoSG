@@ -463,13 +463,14 @@ def flash_extract_geometry(
     grid_logits = grid_logits[0]
     try:
         print("final grids shape = ", grid_logits.shape)
+        final_resolution = resolutions[-1]
         dmc = DiffDMC(dtype=torch.float32).to(grid_logits.device)
-        sdf = -grid_logits / octree_resolution
-        sdf = sdf.to(torch.float32).contiguous()
+        sdf = grid_logits.to(torch.float32).contiguous()
+        sdf.div_(-final_resolution)
         vertices, faces = dmc(sdf, deform=None, return_quads=False, normalize=False)
         vertices = vertices.detach().cpu().numpy()
         faces = faces.detach().cpu().numpy()[:, ::-1]        
-        vertices = vertices / (2 ** octree_depth) * bbox_size + bbox_min
+        vertices = vertices / final_resolution * bbox_size + bbox_min
         mesh_v_f = (vertices.astype(np.float32), np.ascontiguousarray(faces))
     except Exception as e:
         print(e)
