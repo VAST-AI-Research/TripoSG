@@ -77,8 +77,8 @@ or from scribble+prompt:
 
 The required model weights will be automatically downloaded:
 - TripoSG (image condition) model from [VAST-AI/TripoSG](https://huggingface.co/VAST-AI/TripoSG) → `pretrained_weights/TripoSG`
-= TripoSG-scribble (scribble+prompt condition) model from [VAST-AI/TripoSG-scribble](https://huggingface.co/VAST-AI/TripoSG-scribble) → `pretrained_weights/TripoSG-scribble`
-- RMBG model from [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) → `pretrained_weights/RMBG-1.4`
+- TripoSG-scribble (scribble+prompt condition) model from [VAST-AI/TripoSG-scribble](https://huggingface.co/VAST-AI/TripoSG-scribble) → `pretrained_weights/TripoSG-scribble`
+- RMBG model from [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) → `pretrained_weights/RMBG-1.4` *(demo preprocessing only — non-commercial license; swap out for commercial use, see [License](#-license))*
 
 ## 💻 System Requirements
 
@@ -107,15 +107,22 @@ python -m scripts.inference_vae --surface-input assets/example_data_point/surfac
 }
 ```
 
+## 📄 License
+
+- **TripoSG Code & Model Weights**: Released under the [MIT License](LICENSE) (including the released checkpoints at [VAST-AI/TripoSG](https://huggingface.co/VAST-AI/TripoSG) and [VAST-AI/TripoSG-scribble](https://huggingface.co/VAST-AI/TripoSG-scribble)). Certain model/scheduler files (`triposg/models/transformers/triposg_transformer.py`, `triposg/models/attention_processor.py`, `triposg/schedulers/scheduling_rectified_flow.py`) are adapted from [🤗 Diffusers](https://github.com/huggingface/diffusers) under the **Apache License 2.0**, and the bundled image encoder (`facebook/dinov2-large`) is licensed under the **Apache License 2.0**.
+- **Demo Background Removal (`briaai/RMBG-1.4`)**: `scripts/briarmbg.py` and the automatic background removal step in `scripts/inference_triposg.py` use [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4), which is provided **for demo preprocessing only** under a **non-commercial license** (`bria-rmbg-1.4`). For commercial use, replace it with a commercially licensed background remover or provide pre-segmented RGBA images with an alpha mask.
+- **Optional FlashVDM Decoder (`triposg/flashvdm/`, disabled by default)**: An optional accelerated mesh decoder adapted from [FlashVDM](https://github.com/Tencent-Hunyuan/FlashVDM) is isolated under `triposg/flashvdm/` and can be enabled by passing `use_flash_decoder=True` to the pipeline (requires installing `diso`). This optional module is subject to the **Tencent Hunyuan FlashVDM Community License Agreement** (see [triposg/flashvdm/LICENSE](triposg/flashvdm/LICENSE), which excludes the EU, UK, and South Korea and has a 1M MAU commercial threshold) and depends on [diso](https://github.com/SarahWeiii/diso) (**CC BY-NC 4.0**). Default inference (`use_flash_decoder=False`) does not load or use `triposg/flashvdm/` or `diso`.
+
+See [NOTICE](NOTICE) for full third-party attribution details.
+
 ## ⭐ Acknowledgements
 
 We would like to thank the following open-source projects and research works that made TripoSG possible:
 
 - [DINOv2](https://github.com/facebookresearch/dinov2) for their powerful visual features
-- [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) for background removal
-- [🤗 Diffusers](https://github.com/huggingface/diffusers) for their excellent diffusion model framework
-- [HunyuanDiT](https://github.com/Tencent/HunyuanDiT) for DiT
-- [FlashVDM](https://github.com/Tencent/FlashVDM) for their lightning vecset decoder
+- [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) for demo background removal
+- [🤗 Diffusers](https://github.com/huggingface/diffusers) for their excellent diffusion model framework (including its Apache 2.0 HunyuanDiT implementation)
+- [FlashVDM](https://github.com/Tencent-Hunyuan/FlashVDM) for their optional lightning vecset decoder (`triposg/flashvdm/`)
 - [3DShape2VecSet](https://github.com/1zb/3DShape2VecSet) for 3D shape representation
 
 We are grateful to the broader research community for their open exploration and contributions to the field of 3D generation.

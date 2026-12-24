@@ -18,7 +18,7 @@ from transformers import (
     CLIPTextModelWithProjection,
     Dinov2Model,
 )
-from ..inference_utils import hierarchical_extract_geometry, flash_extract_geometry
+from ..inference_utils import hierarchical_extract_geometry
 
 from ..models.autoencoders import TripoSGVAEModel
 from ..models.transformers import TripoSGDiTModel
@@ -203,7 +203,7 @@ class TripoSGScribblePipeline(DiffusionPipeline, TransformerDiffusionMixin):
         dense_octree_depth: int = 8, 
         hierarchical_octree_depth: int = 9,
         flash_octree_depth: int = 9,
-        use_flash_decoder: bool = True,
+        use_flash_decoder: bool = False,
         return_dict: bool = True,
     ):
         self._guidance_scale = guidance_scale
@@ -320,6 +320,8 @@ class TripoSGScribblePipeline(DiffusionPipeline, TransformerDiffusionMixin):
                 hierarchical_octree_depth=hierarchical_octree_depth,
             )
         else:
+            from ..flashvdm import flash_extract_geometry
+
             self.vae.set_flash_decoder()
             output = flash_extract_geometry(
                 latents,

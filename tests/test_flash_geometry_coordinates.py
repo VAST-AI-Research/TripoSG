@@ -6,7 +6,7 @@ interval count (resolutions[-1] == grid_logits.shape[0] - 1) rather than
 2 ** octree_depth, and casts fp16 logits to float32 before scaling.
 
 Runs on CPU without CUDA, model weights, or compiled diso by patching only
-inference_utils.DiffDMC per test with a CPU double matching SarahWeiii/diso's
+diso.DiffDMC per test with a CPU double matching SarahWeiii/diso's
 normalize=False index-space contract ([0, dim - 1]).
 """
 
@@ -19,14 +19,7 @@ import numpy as np
 import torch
 from skimage import measure
 
-_DISO_WAS_MISSING = "diso" not in sys.modules
-if _DISO_WAS_MISSING:
-    sys.modules["diso"] = SimpleNamespace(DiffDMC=None)
-try:
-    from triposg import inference_utils
-finally:
-    if _DISO_WAS_MISSING:
-        sys.modules.pop("diso", None)
+from triposg.flashvdm import flash_extract_geometry
 
 
 class _DummyDecoder:
@@ -147,8 +140,8 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
         """Multi-level Flash grid (resolutions=[63, 126] for depth=7) maps endpoints and center exactly."""
         latents = torch.zeros((1, 4, 4), dtype=torch.float32)
         vae = _AnalyticVAE(lambda p: 0.5 - torch.linalg.norm(p, dim=-1))
-        with patch.object(inference_utils, "DiffDMC", _ExactIndexDiffDMCDouble):
-            (verts, faces), = inference_utils.flash_extract_geometry(
+        with patch.dict(sys.modules, diso=SimpleNamespace(DiffDMC=_ExactIndexDiffDMCDouble)):
+            (verts, faces), = flash_extract_geometry(
                 latents,
                 vae,
                 bounds=1.01,
@@ -174,9 +167,9 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
         extracted plane x=0.25 and sphere r=0.5 align with analytic geometry."""
         latents = torch.zeros((1, 4, 4), dtype=torch.float32)
 
-        with patch.object(inference_utils, "DiffDMC", _CPUDiffDMCDouble):
+        with patch.dict(sys.modules, diso=SimpleNamespace(DiffDMC=_CPUDiffDMCDouble)):
             vae_plane = _AnalyticVAE(lambda p: 0.25 - p[..., 0])
-            (verts, faces), = inference_utils.flash_extract_geometry(
+            (verts, faces), = flash_extract_geometry(
                 latents,
                 vae_plane,
                 bounds=1.01,
@@ -191,7 +184,7 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
             self.assertLess(max_plane_err, 1e-3, f"Plane x=0.25 drifted by {max_plane_err:.6f}")
 
             vae_sphere = _AnalyticVAE(lambda p: 0.5 - torch.linalg.norm(p, dim=-1))
-            (verts_s, faces_s), = inference_utils.flash_extract_geometry(
+            (verts_s, faces_s), = flash_extract_geometry(
                 latents,
                 vae_sphere,
                 bounds=1.01,
@@ -212,8 +205,8 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
         divides by 31, not 32."""
         latents = torch.zeros((1, 4, 4), dtype=torch.float32)
         vae = _AnalyticVAE(lambda p: 0.25 - p[..., 0])
-        with patch.object(inference_utils, "DiffDMC", _CPUDiffDMCDouble):
-            (verts, faces), = inference_utils.flash_extract_geometry(
+        with patch.dict(sys.modules, diso=SimpleNamespace(DiffDMC=_CPUDiffDMCDouble)):
+            (verts, faces), = flash_extract_geometry(
                 latents,
                 vae,
                 bounds=1.01,
@@ -231,8 +224,8 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
         """Translated, non-cubic bounds [1, -2, 0, 3, 2, 1] align without drift."""
         latents = torch.zeros((1, 4, 4), dtype=torch.float32)
         vae = _AnalyticVAE(lambda p: 2.25 - p[..., 0])
-        with patch.object(inference_utils, "DiffDMC", _CPUDiffDMCDouble):
-            (verts, faces), = inference_utils.flash_extract_geometry(
+        with patch.dict(sys.modules, diso=SimpleNamespace(DiffDMC=_CPUDiffDMCDouble)):
+            (verts, faces), = flash_extract_geometry(
                 latents,
                 vae,
                 bounds=[1.0, -2.0, 0.0, 3.0, 2.0, 1.0],
@@ -251,10 +244,10 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
         bounds = (-1.005, -1.005, -1.005, 1.005, 1.005, 1.005)
         latents_fp16 = torch.zeros((1, 4, 4), dtype=torch.float16)
 
-        with patch.object(inference_utils, "DiffDMC", _CPUDiffDMCDouble):
+        with patch.dict(sys.modules, diso=SimpleNamespace(DiffDMC=_CPUDiffDMCDouble)):
             # 1. Sphere r=0.5 at pipeline default bounds (+/-1.005) in fp16
             vae_sphere = _AnalyticVAE(lambda p: 0.5 - torch.linalg.norm(p.float(), dim=-1))
-            (verts_s, faces_s), = inference_utils.flash_extract_geometry(
+            (verts_s, faces_s), = flash_extract_geometry(
                 latents_fp16,
                 vae_sphere,
                 bounds=bounds,
@@ -273,7 +266,7 @@ class TestFlashGeometryCoordinates(unittest.TestCase):
             # 2. Shallow fp16 field where positive logits (~1e-5) would underflow to -0.0
             # if divided by final_resolution in fp16 before casting to float32.
             vae_shallow = _AnalyticVAE(lambda p: 2e-4 * (0.25 - p.float()[..., 0]))
-            (verts_p, faces_p), = inference_utils.flash_extract_geometry(
+            (verts_p, faces_p), = flash_extract_geometry(
                 latents_fp16,
                 vae_shallow,
                 bounds=bounds,

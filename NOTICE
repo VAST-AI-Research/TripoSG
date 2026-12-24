@@ -1,15 +1,27 @@
 TripoSG
 Copyright (c) 2025 VAST-AI-Research and contributors
 
-This project includes code from the following open source projects:
+This project includes code adapted from or integrating with the following projects:
 
-RMBG
+Hugging Face Diffusers
+Copyright 2024 HunyuanDiT Authors, Qixun Wang and The HuggingFace Team
+License: Apache License 2.0
+Source: https://github.com/huggingface/diffusers
+Applies to: `triposg/models/transformers/triposg_transformer.py`, `triposg/models/attention_processor.py`, and `triposg/schedulers/scheduling_rectified_flow.py`.
+
+RMBG (optional demo preprocessing only)
 Copyright (c) BRIA AI
-License: bria-rmbg-1.4
+License: bria-rmbg-1.4 (non-commercial)
 Source: https://huggingface.co/briaai/RMBG-1.4
+Applies to: `scripts/briarmbg.py` and demo background removal in `scripts/inference_triposg.py`. Swap with a commercially licensed background remover (or pre-segmented RGBA inputs) for commercial use.
 
-This software contains code derived from 🤗 Diffusers (https://github.com/huggingface/diffusers), available under the Apache License 2.0.
+FlashVDM (optional opt-in decoder only; disabled by default)
+Source: https://github.com/Tencent-Hunyuan/FlashVDM
+Applies ONLY to: `triposg/flashvdm/` (opt-in via `use_flash_decoder=True`).
+Notice: Tencent Hunyuan FlashVDM is licensed under the Tencent Hunyuan FlashVDM Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its affiliate.
+See `triposg/flashvdm/LICENSE` for full terms (excludes the European Union, United Kingdom, and South Korea, and includes a 1M MAU commercial threshold).
 
-This software contains code derived from HunyuanDiT (https://github.com/Tencent/HunyuanDiT). Notice: Tencent Hunyuan is licensed under the Tencent Hunyuan Community License Agreement, Copyright © 2024 Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its affiliate.
-
-This software contains code derived from FlashVDM (https://github.com/Tencent/FlashVDM). Notice: Tencent Hunyuan FlashVDM is licensed under the Tencent Hunyuan FlashVDM  Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its affiliate.
+diso (optional dependency for FlashVDM decoder only)
+License: CC BY-NC 4.0 (non-commercial)
+Source: https://github.com/SarahWeiii/diso
+Required only when `use_flash_decoder=True`.

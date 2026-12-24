@@ -10,5 +10,5 @@ numpy==1.22.3
 peft
 jaxtyping
 typeguard
-diso
+# diso  # Optional (CC BY-NC 4.0): only required when use_flash_decoder=True
 pymeshlab # Added for face reduction
