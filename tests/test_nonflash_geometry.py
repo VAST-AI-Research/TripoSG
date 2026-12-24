@@ -1,6 +1,5 @@
 """CPU tests for non-Flash mesh extraction, without weights."""
 
-import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -8,8 +7,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-with patch.dict(sys.modules, {"diso": SimpleNamespace(DiffDMC=None)}):
-    from triposg import inference_utils as mesh
+from triposg import inference_utils as mesh
 
 
 class NonFlashGeometryTest(unittest.TestCase):
