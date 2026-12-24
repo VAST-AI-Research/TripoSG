@@ -196,9 +196,9 @@ def extract_near_surface_volume_fn(input_tensor: torch.Tensor, alpha: float):
     Returns:
         mask: shape [D, D, D], torch.int32
     """
-    # add isosurface offset and exclude invalid value
-    val = input_tensor + alpha
-    valid_mask = val > -9000
+    # subtract isosurface level and exclude invalid sentinel values
+    valid_mask = input_tensor > -9000
+    val = input_tensor - alpha
 
     # obtain neighbors
     def get_neighbor(t, shift, axis):
@@ -240,7 +240,7 @@ def extract_near_surface_volume_fn(input_tensor: torch.Tensor, alpha: float):
 
         # Apply slicing and restore dimensions
         padded = padded.squeeze(0).squeeze(0)
-        sliced = padded[slice_dims]
+        sliced = padded[tuple(slice_dims)]
         return sliced
 
     # Get neighbors in all directions
@@ -251,16 +251,19 @@ def extract_near_surface_volume_fn(input_tensor: torch.Tensor, alpha: float):
     down = get_neighbor(val, 1, axis=2)  # z axis
     up = get_neighbor(val, -1, axis=2)
 
-    # Handle invalid boundary values
-    def safe_where(neighbor):
-        return torch.where(neighbor > -9000, neighbor, val)
+    valid_f = valid_mask.to(torch.float32)
 
-    left = safe_where(left)
-    right = safe_where(right)
-    back = safe_where(back)
-    front = safe_where(front)
-    down = safe_where(down)
-    up = safe_where(up)
+    # Handle invalid boundary values
+    def safe_where(neighbor, shift, axis):
+        neighbor_valid = get_neighbor(valid_f, shift, axis) > 0.5
+        return torch.where(neighbor_valid, neighbor, val)
+
+    left = safe_where(left, 1, axis=0)
+    right = safe_where(right, -1, axis=0)
+    back = safe_where(back, 1, axis=1)
+    front = safe_where(front, -1, axis=1)
+    down = safe_where(down, 1, axis=2)
+    up = safe_where(up, -1, axis=2)
 
     # Calculate sign consistency
     sign = torch.sign(val.to(torch.float32))
@@ -409,7 +412,7 @@ def flash_extract_geometry(
         next_index = torch.zeros(tuple(grid_size), dtype=dtype, device=device)
         next_logits = torch.full(next_index.shape, -10000.0, dtype=dtype, device=device)
         curr_points = extract_near_surface_volume_fn(grid_logits.squeeze(0), mc_level)
-        curr_points += grid_logits.squeeze(0).abs() < 0.95
+        curr_points += (grid_logits.squeeze(0) - mc_level).abs() < 0.95
 
         if octree_depth_now == resolutions[-1]:
             expand_num = 0
@@ -419,6 +422,10 @@ def flash_extract_geometry(
             curr_points = dilate(curr_points.unsqueeze(0).to(dtype)).squeeze(0)
             curr_points = dilate(curr_points.unsqueeze(0).to(dtype)).squeeze(0)
         (cidx_x, cidx_y, cidx_z) = torch.where(curr_points > 0)
+        if cidx_x.numel() == 0:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            return [(None, None)]
 
         next_index[cidx_x * 2, cidx_y * 2, cidx_z * 2] = 1
         for i in range(2 - expand_num):
@@ -433,8 +440,9 @@ def flash_extract_geometry(
         query_grid_num = 6
         min_val = next_points.min(axis=0).values
         max_val = next_points.max(axis=0).values
+        span = torch.where(max_val > min_val, max_val - min_val, torch.ones_like(max_val))
         vol_queries_index = (
-            (next_points - min_val) / (max_val - min_val) * (query_grid_num - 0.001)
+            (next_points - min_val) / span * (query_grid_num - 0.001)
         )
         index = torch.floor(vol_queries_index).long()
         index = (
@@ -482,22 +490,28 @@ def flash_extract_geometry(
         grid_logits = next_logits.unsqueeze(0)
 
     grid_logits[grid_logits == -10000.0] = float("nan")
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     mesh_v_f = []
     grid_logits = grid_logits[0]
     try:
         print("final grids shape = ", grid_logits.shape)
         dmc = DiffDMC(dtype=torch.float32).to(grid_logits.device)
-        sdf = -grid_logits / octree_resolution
-        sdf = sdf.to(torch.float32).contiguous()
+        sdf = grid_logits.to(torch.float32).contiguous()
+        if mc_level != 0.0:
+            sdf.sub_(mc_level)
+        sdf.div_(octree_resolution)
         vertices, faces = dmc(sdf, deform=None, return_quads=False, normalize=False)
+        if vertices.numel() == 0 or faces.numel() == 0:
+            return [(None, None)]
         vertices = vertices.detach().cpu().numpy()
-        faces = faces.detach().cpu().numpy()[:, ::-1]
+        faces = faces.detach().cpu().numpy()
         vertices = vertices / (2**octree_depth) * bbox_size + bbox_min
         mesh_v_f = (vertices.astype(np.float32), np.ascontiguousarray(faces))
     except Exception as e:
         print(e)
-        torch.cuda.empty_cache()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         mesh_v_f = (None, None)
 
     return [mesh_v_f]
