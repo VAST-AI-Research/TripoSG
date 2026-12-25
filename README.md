@@ -65,6 +65,19 @@ Generate a 3D mesh from an image:
 python -m scripts.inference_triposg --image-input assets/example_data/hjswed.png --output-path ./output.glb
 ```
 
+### Adjusting inference steps
+
+For image-conditioned generation, `--num-inference-steps` controls how many denoising iterations the model runs. The default is `50`. Use a positive integer: fewer steps reduce denoising work and can be useful for previews, while more steps take more denoising work and may change the generated geometry. More steps do not guarantee better results.
+
+For example, compare the same image and seed with 25 and 50 steps:
+
+```bash
+python -m scripts.inference_triposg --image-input assets/example_data/hjswed.png --seed 42 --num-inference-steps 25 --output-path ./preview.glb
+python -m scripts.inference_triposg --image-input assets/example_data/hjswed.png --seed 42 --num-inference-steps 50 --output-path ./default.glb
+```
+
+Compare the resulting meshes visually. Total runtime also includes model loading, image preprocessing, mesh decoding, and export, so timings depend on the hardware and input; the step count alone is not a runtime estimate.
+
 Limiting the number of faces:
 ```bash
 python -m scripts.inference_triposg --image-input assets/example_data/hjswed.png --faces 5000 --output-path ./output.glb
