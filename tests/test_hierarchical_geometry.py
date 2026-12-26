@@ -57,3 +57,19 @@ class HierarchicalGeometryTest(unittest.TestCase):
         bounds = (0.5, -1.0, -1.0, 0.51, 1.0, 1.0)
         vertices = self.extract(lambda p: p[..., 1:2] - 0.125, bounds, 3, 4)
         np.testing.assert_allclose(vertices[:, 1], 0.125, atol=1e-3)
+
+    def test_refined_contained_sphere_stays_closed(self):
+        # Top 31/32 sits halfway between the old last sample 15/16 and +1.
+        def sphere(p):
+            center = p.new_tensor([0, 23 / 32, 0], dtype=torch.float32)
+            return torch.linalg.vector_norm(p.float() - center, dim=-1, keepdim=True) - 0.25
+
+        (v, f), = hierarchical_extract_geometry(sphere, torch.device("cpu"), 1.0, 4, 5)
+        self.assertIsNotNone(v)
+        self.assertGreater(len(f), 0)
+        self.assertTrue(np.isfinite(v).all())
+        edges = np.stack([f, np.roll(f, 1, axis=1)], axis=-1).reshape(-1, 2)
+        unique, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+        self.assertTrue(np.all(counts == 2))
+        self.assertEqual(len(v) - len(unique) + len(f), 2)
+        self.assertLess(v[:, 1].max(), 1.0)
