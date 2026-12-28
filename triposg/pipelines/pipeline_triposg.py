@@ -305,12 +305,8 @@ class TripoSGPipeline(DiffusionPipeline, TransformerDiffusionMixin):
                 hierarchical_octree_depth=hierarchical_octree_depth,
             )
         else:
-            from ..flashvdm import flash_extract_geometry
-
-            self.vae.set_flash_decoder()
-            output = flash_extract_geometry(
+            output = self._extract_flash_geometry(
                 latents,
-                self.vae,
                 bounds=bounds,
                 octree_depth=flash_octree_depth,
             )

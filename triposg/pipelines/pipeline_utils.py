@@ -8,6 +8,24 @@ class TransformerDiffusionMixin:
     Helper for DiffusionPipeline with vae and transformer.(mainly for DIT)
     """
 
+    def _extract_flash_geometry(self, latents, **kwargs):
+        from ..flashvdm import flash_extract_geometry
+
+        # set_flash_decoder replaces only the last cross-attention processor.
+        block = self.vae.decoder.blocks[-1]
+        processor = block.attn2.processor
+        missing = object()
+        previous = getattr(block, "flash_processor", missing)
+        try:
+            self.vae.set_flash_decoder()
+            return flash_extract_geometry(latents, self.vae, **kwargs)
+        finally:
+            block.attn2.set_processor(processor)
+            if previous is not missing:
+                block.flash_processor = previous
+            elif hasattr(block, "flash_processor"):
+                del block.flash_processor
+
     def enable_vae_slicing(self):
         r"""
         Enable sliced VAE decoding. When this option is enabled, the VAE will split the input tensor in slices to
