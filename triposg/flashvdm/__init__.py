@@ -6,7 +6,7 @@
 # which excludes the European Union, United Kingdom, and South Korea and includes
 # additional commercial terms (1M MAU threshold).
 #
-# Using `flash_extract_geometry` also requires the optional `diso` package (CC BY-NC 4.0).
+# The default surface extractor requires the optional `diso` package (CC BY-NC 4.0).
 
 from .decoder import (
     FlashTripoSGAttnProcessor2_0,
