@@ -194,7 +194,11 @@ class TripoSGPipeline(DiffusionPipeline, TransformerDiffusionMixin):
         flash_octree_depth: int = 9,
         use_flash_decoder: bool = False,
         return_dict: bool = True,
+        surface_extractor: Optional[Callable] = None,
     ):
+        if surface_extractor is not None and not use_flash_decoder:
+            raise ValueError("surface_extractor requires use_flash_decoder=True")
+
         # 1. Define call parameters
         self._guidance_scale = guidance_scale
         self._attention_kwargs = attention_kwargs
@@ -313,6 +317,7 @@ class TripoSGPipeline(DiffusionPipeline, TransformerDiffusionMixin):
                 self.vae,
                 bounds=bounds,
                 octree_depth=flash_octree_depth,
+                surface_extractor=surface_extractor,
             )
         meshes = [trimesh.Trimesh(mesh_v_f[0].astype(np.float32), mesh_v_f[1]) for mesh_v_f in output]
         

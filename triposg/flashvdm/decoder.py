@@ -313,16 +313,24 @@ def flash_extract_geometry(
     octree_depth: int = 9,
     min_resolution: int = 63,
     mini_grid_num: int = 4,
+    surface_extractor: Optional[Callable] = None,
     **kwargs,
 ):
-    try:
-        from diso import DiffDMC
-    except ImportError as e:
-        raise ImportError(
-            "The optional FlashVDM decoder (`use_flash_decoder=True`) requires `diso` "
-            "(licensed under CC BY-NC 4.0). Install it with `pip install diso`, or set "
-            "`use_flash_decoder=False` to use the default hierarchical marching cubes decoder."
-        ) from e
+    """Extract a mesh from the refined grid.
+
+    A custom extractor receives a contiguous float32 signed field with unknown
+    samples marked NaN. It returns vertices in voxel coordinates and faces in
+    DiffDMC winding, before the conversion to mesh coordinates below.
+    """
+    if surface_extractor is None:
+        try:
+            from diso import DiffDMC
+        except ImportError as e:
+            raise ImportError(
+                "The optional FlashVDM decoder (`use_flash_decoder=True`) requires `diso` "
+                "(licensed under CC BY-NC 4.0). Install it with `pip install diso`, or set "
+                "`use_flash_decoder=False` to use the default hierarchical marching cubes decoder."
+            ) from e
 
     geo_decoder = vae.decoder
     device = latents.device
@@ -487,10 +495,13 @@ def flash_extract_geometry(
     grid_logits = grid_logits[0]
     try:
         print("final grids shape = ", grid_logits.shape)
-        dmc = DiffDMC(dtype=torch.float32).to(grid_logits.device)
         sdf = -grid_logits / octree_resolution
         sdf = sdf.to(torch.float32).contiguous()
-        vertices, faces = dmc(sdf, deform=None, return_quads=False, normalize=False)
+        if surface_extractor is None:
+            dmc = DiffDMC(dtype=torch.float32).to(grid_logits.device)
+            vertices, faces = dmc(sdf, deform=None, return_quads=False, normalize=False)
+        else:
+            vertices, faces = surface_extractor(sdf)
         vertices = vertices.detach().cpu().numpy()
         faces = faces.detach().cpu().numpy()[:, ::-1]
         vertices = vertices / (2**octree_depth) * bbox_size + bbox_min
